@@ -6,7 +6,6 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 from course_io import parse_time_to_seconds, course_has_lat_lon
 
@@ -90,7 +89,7 @@ def render_video_visualizer(
     html = html.replace("__SYNC_JSON__", json.dumps(sync_records))
     html = html.replace("__MARKERS_JSON__", json.dumps(marker_records))
     html = html.replace("__YOUTUBE_ID__", json.dumps(str(youtube_id).strip()))
-    components.html(html, height=height, scrolling=False)
+    st.iframe(html, height=height, width="stretch")
 
 
 _HTML = r"""

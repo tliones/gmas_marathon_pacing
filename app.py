@@ -449,17 +449,17 @@ with pacing_tab:
 
     left, right = st.columns([1.05, 0.95])
     with left:
-        st.plotly_chart(make_pace_chart(pacing_plan), use_container_width=True)
+        st.plotly_chart(make_pace_chart(pacing_plan), width="stretch")
     with right:
-        st.plotly_chart(make_elevation_chart(race_course, pacing_plan, markers), use_container_width=True)
+        st.plotly_chart(make_elevation_chart(race_course, pacing_plan, markers), width="stretch")
 
-    st.plotly_chart(make_gain_chart(pacing_plan), use_container_width=True)
+    st.plotly_chart(make_gain_chart(pacing_plan), width="stretch")
 
     st.subheader("Mile-by-mile plan")
     plan_display = display_plan_table(pacing_plan, include_adjustments=False)
-    st.dataframe(plan_display, use_container_width=True, hide_index=True)
+    st.dataframe(plan_display, width="stretch", hide_index=True)
     with st.expander("Show technical pacing adjustment columns"):
-        st.dataframe(display_plan_table(pacing_plan, include_adjustments=True), use_container_width=True, hide_index=True)
+        st.dataframe(display_plan_table(pacing_plan, include_adjustments=True), width="stretch", hide_index=True)
     st.download_button(
         "Download pacing plan CSV",
         data=dataframe_csv_bytes(plan_display),
@@ -481,7 +481,7 @@ with fueling_tab:
         st.info("This is a conservative fueling target. It may be easier on the stomach, but faster runners often benefit from practicing a higher intake.")
 
     fuel_display = display_fueling_table(fueling)
-    st.dataframe(fuel_display, use_container_width=True, hide_index=True)
+    st.dataframe(fuel_display, width="stretch", hide_index=True)
     st.download_button(
         "Download fueling plan CSV",
         data=dataframe_csv_bytes(fuel_display),
@@ -506,7 +506,7 @@ with research_tab:
         {"Setting": "Fueling target", "Value": f"{target_carbs} g carbohydrate/hour"},
         {"Setting": "Gel unit", "Value": f"{gel_choice} ({gel_carbs:.0f} g carbs)"},
     ])
-    st.dataframe(settings_df, use_container_width=True, hide_index=True)
+    st.dataframe(settings_df, width="stretch", hide_index=True)
 
 with visualizer_tab:
     st.subheader("Course visualizer")

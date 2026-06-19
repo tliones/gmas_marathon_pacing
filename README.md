@@ -188,3 +188,8 @@ Columns accepted for time include `video_second`, `time_mmss`, `timestamp`, `tim
 - The app works without a GPX, but the hill adjustment will be flat until real course data is supplied.
 - The marker CSV includes aid-station defaults; verify current-year race details before publishing final guidance.
 - The app is not affiliated with Grandma’s Marathon, Garry Bjorklund Half Marathon, or Maurten.
+
+
+## Streamlit version note
+
+This app uses `st.iframe` and the newer `width="stretch"` API to avoid Streamlit deprecation warnings. Use Streamlit 1.56 or newer.
