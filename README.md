@@ -1,18 +1,104 @@
 # Grandma’s Marathon + Half Marathon Pacing Planner
 
-A Streamlit app for creating a mile-by-mile pacing plan for Grandma’s Marathon and the Garry Bjorklund Half Marathon. It supports goal time, goal pace, or threshold-pace inputs; adjusts splits for course elevation; creates an estimated elapsed-time table; and generates a gel schedule using a Maurten-style carbohydrate-per-hour approach.
+A Streamlit app for creating a mile-by-mile pacing plan for Grandma’s Marathon and the Garry Bjorklund Half Marathon. The app now centers the user experience around **runner-type presets** instead of exposing a wall of adjustment sliders.
 
-## What the app includes
+Users choose a runner type, enter a goal time/pace/threshold pace, and receive:
 
-- Race selector for Grandma’s Marathon or Garry Bjorklund Half Marathon.
-- Goal input by finish time, pace per mile, or threshold pace.
-- Optional GPX upload. The app computes mileage, smoothed elevation, grade, gain, and loss.
-- Optional course CSV upload or packaged `data/grandmas_course_points.csv`.
-- Hill-aware pacing model with editable uphill cost, downhill credit, max pace swing, and race strategy.
-- Mile-by-mile pacing table with target pace, split time, cumulative elapsed time, gain/loss, and effort cues.
-- Fueling table with gel timing, planned mile, nearby aid station, carbs, and caffeine-optional flags.
-- Course visualizer tab with static map/elevation and an optional YouTube/video-mile-sync component adapted from the original visualizer.
-- CSV downloads for pacing, fueling, and normalized course data.
+- a hill-aware mile-by-mile target pace plan,
+- estimated split and completion times,
+- a gel schedule based on target carbohydrate intake per hour,
+- a research/model explanation tab,
+- and a course visualizer adapted from the original visualizer code.
+
+## What changed in this version
+
+The first version had too many visible sliders. This version keeps the same calculation power but hides detailed tuning behind collapsed expanders.
+
+Main user flow:
+
+1. Pick the race.
+2. Pick a runner type.
+3. Enter a target by finish time, pace, or threshold pace.
+4. Review the recommended pacing and fueling plan.
+
+Optional controls are still available under:
+
+- **Optional strategy overrides**
+- **Optional threshold tuning**
+- **Advanced model tuning**
+- **Show technical pacing adjustment columns**
+
+## Runner-type presets
+
+| Profile | Best for | Default pacing | Hill response | Marathon carbs/hr | Half carbs/hr |
+|---|---|---:|---:|---:|---:|
+| First-timer / completion-focused | Newer runners or cautious race-day plans | Conservative first 5K | Leg-saving hills | 35g | 30g |
+| Recreational / finish strong | Goal-time runners who want low fade risk | Conservative first 5K | Leg-saving hills | 45g | 35g |
+| Enthusiast / PR attempt | Trained runners aiming for a realistic PR | Even effort | Balanced effort hills | 60g | 50g |
+| Performance / trained high-carb | Experienced runners who have practiced high-carb fueling | Negative split | Course-optimized hills | 75g | 60g |
+
+These are not medical prescriptions. They are practical defaults based on common endurance guidelines and pacing research. Runners should practice fueling and pacing in training before race day.
+
+## Pacing model
+
+The app uses a simple, transparent **gain/loss hill model** rather than a black-box physiological model.
+
+For each mile or final partial split:
+
+1. Uphill gain adds seconds.
+2. Downhill loss subtracts seconds.
+3. Downhill credit is capped because downhill running does not create unlimited free speed and can increase muscular damage/fatigue.
+4. A race strategy shape is added, such as conservative first 5K, even effort, or negative split.
+5. Adjustments are re-centered so the final projected time still equals the selected goal.
+
+The hill model is **informed by Minetti et al. 2002**, which shows that running energy cost changes with uphill and downhill grade. The app does not directly force the full Minetti polynomial onto road-marathon splits because that can overcorrect for rolling road courses and noisy GPS elevation. Instead, the preset hill profiles use conservative gain/loss coefficients and caps.
+
+### Hill responses
+
+| Hill response | Use case | Model behavior |
+|---|---|---|
+| Leg-saving hills | First-timers, recreational runners, hot days, quad-protection | Higher uphill caution, low downhill credit, smaller pace swings |
+| Balanced effort hills | Most trained goal-time plans | Moderate uphill cost, modest downhill credit, moderate pace swings |
+| Course-optimized hills | Experienced runners comfortable with terrain-based pacing | Larger allowed pace swings and more downhill credit, still capped |
+
+## Fueling model
+
+The fueling planner uses target **grams of carbohydrate per hour** and converts that to gel timing based on the projected pacing plan.
+
+Defaults are Maurten-style gel units:
+
+- Maurten Gel 100 / Gel 100 CAF 100: 25g carbohydrate
+- Maurten Gel 160: 40g carbohydrate
+- Custom gel amount: editable
+
+The app estimates:
+
+- gel number,
+- elapsed time,
+- projected course mile,
+- nearest aid station guidance,
+- carbohydrate per gel,
+- cumulative carbohydrate,
+- and optional late-race caffeine flags.
+
+Fueling targets are intentionally lower for first-timer/recreational plans and higher only for runners who have practiced higher carbohydrate intake.
+
+## Scientific and practical references used
+
+Pacing:
+
+- Sha J, et al. **Pacing strategies in marathons: A systematic review.** 2024. https://pmc.ncbi.nlm.nih.gov/articles/PMC11400961/
+- Cuk I, et al. **Running Variability in Marathon—Evaluation of the Pacing Strategy.** 2024. https://pmc.ncbi.nlm.nih.gov/articles/PMC10890654/
+- Suter D, et al. **Even pacing is associated with faster finishing times in ultramarathon distance trail running.** 2020. https://pmc.ncbi.nlm.nih.gov/articles/PMC7578994/
+- Minetti AE, Moia C, Roi GS, Susta D, Ferretti G. **Energy cost of walking and running at extreme uphill and downhill slopes.** Journal of Applied Physiology. 2002. https://pubmed.ncbi.nlm.nih.gov/12183501/
+
+Fueling:
+
+- Jeukendrup A. **Carbohydrate intake during exercise and performance.** 2014. https://pmc.ncbi.nlm.nih.gov/articles/PMC4008807/
+- Kerksick CM, et al. **International Society of Sports Nutrition position stand: nutrient timing.** 2017. https://pmc.ncbi.nlm.nih.gov/articles/PMC5596471/
+- Wallis GA. **Dietary Carbohydrate and the Endurance Athlete: Contemporary Perspectives.** GSSI Sports Science Exchange. https://www.gssiweb.org/sports-science-exchange/article/dietary-carbohydrate-and-the-endurance-athlete-contemporary-perspectives
+- Maurten Gel 100 product information. https://www.maurten.com/products/us/gel-100-box-us
+- Maurten Gel 160 product information. https://www.maurten.com/products/us/gel-160-us-ca
 
 ## Project structure
 
@@ -22,9 +108,11 @@ A Streamlit app for creating a mile-by-mile pacing plan for Grandma’s Marathon
 ├── course_io.py
 ├── fueling.py
 ├── pacing.py
+├── strategy_presets.py
 ├── visualizer.py
 ├── requirements.txt
 ├── README.md
+├── RESEARCH_NOTES.md
 ├── .gitignore
 ├── .streamlit/
 │   └── config.toml
@@ -94,27 +182,6 @@ mile,video_second,time_mmss,landmark_or_note
 ```
 
 Columns accepted for time include `video_second`, `time_mmss`, `timestamp`, `time`, `seconds`, or `time_seconds`.
-
-## Hill pacing model
-
-The model is intentionally transparent and adjustable:
-
-1. Each split gets a hill adjustment from gain and loss.
-2. Uphill gain adds seconds using the sidebar setting `sec per 100 ft gain`.
-3. Downhill loss subtracts seconds, capped by `max downhill credit sec/mi`.
-4. A strategy profile can make early miles more conservative or bias toward a negative split.
-5. The adjustments are re-centered so the estimated finish time matches the selected goal.
-
-Tune the sliders based on the athlete. Some runners gain more from downhills; others need more protection from quad damage or late-race fatigue.
-
-## Fueling model
-
-The fueling planner uses target grams of carbohydrate per hour, gel carbohydrate amount, first gel time, and projected pace to estimate gel timing and mile location. It defaults to common Maurten units:
-
-- Gel 100 / Gel 100 CAF 100: 25g carbohydrate
-- Gel 160: 40g carbohydrate
-
-This is a planning aid, not medical advice. Athletes should practice the plan in training and adjust for heat, GI tolerance, caffeine tolerance, and actual fluid intake.
 
 ## Notes
 

@@ -34,6 +34,17 @@ from pacing import (
     display_plan_table,
     target_time_from_inputs,
 )
+from strategy_presets import (
+    HILL_MODEL_PRESETS,
+    PACING_STRATEGIES,
+    PACING_STRATEGY_DESCRIPTIONS,
+    carbs_for_race,
+    get_hill_model,
+    get_profile,
+    hill_model_names,
+    profile_names,
+    threshold_percent_for_race,
+)
 from visualizer import DEFAULT_YOUTUBE_ID, load_video_sync_csv, render_video_visualizer
 
 ROOT = Path(__file__).parent
@@ -209,10 +220,36 @@ def slugify_race_name(name: str) -> str:
     return name.lower().replace(" ", "_").replace("\'", "").replace("’", "")
 
 
+def research_markdown() -> str:
+    return """
+### Pacing model used in this app
+
+The default recommendation is **even effort with early restraint**, not blind even pace. For a hilly course, that means uphill miles may be slower and downhill miles may be slightly faster while the runner avoids over-spending early. The app then recenters all mile adjustments so the projected finish time still equals the selected goal.
+
+**Why this model:** marathon pacing research generally supports steadier pacing patterns and warns against aggressive early surges. The hill adjustment is intentionally conservative: it is inspired by slope-energy-cost research showing that running cost changes with grade, but it uses a capped gain/loss model so downhill miles do not become unrealistically fast.
+
+### Fueling model used in this app
+
+The fueling planner uses a **grams of carbohydrate per hour** target and converts that into gel timing using the projected pacing plan. The presets use lower targets for newer runners and higher targets only for runners who have practiced higher intake in training.
+
+**Default ranges:** 30–45 g/hr for first-timer/recreational plans, 50–60 g/hr for most trained goal-time runners, and 60–75 g/hr for high-carb trained runners. Higher intakes can work, but they should be practiced because GI tolerance is individual.
+
+### In-app reference list
+
+- [Sha et al., 2024, *Pacing strategies in marathons: A systematic review*](https://pmc.ncbi.nlm.nih.gov/articles/PMC11400961/).
+- [Cuk et al., 2024, *Running Variability in Marathon—Evaluation of the Pacing Strategy*](https://pmc.ncbi.nlm.nih.gov/articles/PMC10890654/).
+- [Suter et al., 2020, *Even pacing is associated with faster finishing times in ultramarathon distance trail running*](https://pmc.ncbi.nlm.nih.gov/articles/PMC7578994/).
+- [Minetti et al., 2002, *Energy cost of walking and running at extreme uphill and downhill slopes*](https://pubmed.ncbi.nlm.nih.gov/12183501/).
+- [Jeukendrup, 2014, *Carbohydrate intake during exercise*](https://pmc.ncbi.nlm.nih.gov/articles/PMC4008807/).
+- [Kerksick et al., 2017, *International Society of Sports Nutrition position stand: nutrient timing*](https://pmc.ncbi.nlm.nih.gov/articles/PMC5596471/).
+- [Maurten Gel 100 product information](https://www.maurten.com/products/us/gel-100-box-us) and [Maurten Gel 160 product information](https://www.maurten.com/products/us/gel-160-us-ca).
+""".strip()
+
+
 st.title("Grandma’s Marathon + Half Marathon Pacing Planner")
 st.caption(
-    "Build a mile-by-mile pacing plan that adjusts for course elevation, then pair it with a practical gel schedule. "
-    "Upload a GPX/CSV for the best hill-aware output, or start with the flat placeholder."
+    "Pick a runner type, enter a goal, and get a mile-by-mile plan that accounts for course hills plus a practical gel schedule. "
+    "Advanced assumptions are still editable, but hidden by default."
 )
 
 with st.sidebar:
@@ -232,12 +269,26 @@ with st.sidebar:
         )
 
     st.divider()
+    st.header("Runner type")
+    runner_type = st.selectbox(
+        "Choose the closest profile",
+        profile_names(),
+        index=2,
+        help="The profile sets practical defaults for pacing risk, hill response, and carbohydrate target.",
+    )
+    runner_profile = get_profile(runner_type)
+    st.caption(runner_profile.description)
+
+    recommended_threshold_percent = threshold_percent_for_race(runner_profile, race_name)
+    recommended_target_carbs = carbs_for_race(runner_profile, race_name)
+
+    st.divider()
     st.header("Target")
     target_mode = st.radio("Input method", ["Goal finish time", "Goal pace per mile", "Threshold pace"])
     goal_time_text = "3:30:00" if race_name == "Grandma's Marathon" else "1:45:00"
     goal_pace_text = "8:00"
     threshold_pace_text = "7:15"
-    threshold_percent = 90.0 if race_name == "Grandma's Marathon" else 96.0
+    threshold_percent = recommended_threshold_percent
 
     if target_mode == "Goal finish time":
         goal_time_text = st.text_input("Goal finish time", value=goal_time_text, help="Examples: 3:30:00, 1:45:00")
@@ -245,37 +296,79 @@ with st.sidebar:
         goal_pace_text = st.text_input("Goal pace per mile", value=goal_pace_text, help="Examples: 8:00, 6:45")
     else:
         threshold_pace_text = st.text_input("Threshold pace per mile", value=threshold_pace_text, help="Usually close to one-hour race pace.")
-        threshold_percent = st.slider(
-            "Target as % of threshold speed",
-            min_value=80.0,
-            max_value=102.0,
-            value=threshold_percent,
-            step=1.0,
-            help="Pace is computed from speed. Marathon defaults near 90%; half marathon defaults near 96%.",
-        )
+        st.caption(f"Using {threshold_percent:.0f}% of threshold speed for this runner profile.")
+        with st.expander("Optional threshold tuning"):
+            threshold_percent = st.slider(
+                "Target as % of threshold speed",
+                min_value=80.0,
+                max_value=102.0,
+                value=float(threshold_percent),
+                step=1.0,
+                help="Pace is computed from speed. Marathon defaults are lower than half-marathon defaults.",
+            )
 
     st.divider()
-    st.header("Hill pacing model")
-    strategy = st.selectbox(
-        "Race strategy",
-        ["Conservative first 5K", "Even effort", "Negative split", "Late-race protection", "Fast finish if controlled"],
-        index=0,
+    st.header("Recommended plan")
+    strategy = runner_profile.pacing_strategy
+    hill_choice = runner_profile.hill_model
+    target_carbs = recommended_target_carbs
+    gel_choice = runner_profile.gel_choice
+    first_gel_min = runner_profile.first_gel_min
+    use_caffeine_late = runner_profile.use_caffeine_late
+
+    st.markdown(
+        f"**Pacing:** {strategy}  \n"
+        f"**Hills:** {get_hill_model(hill_choice).short_label}  \n"
+        f"**Fueling:** {target_carbs} g/hr"
     )
-    uphill_cost = st.slider("Uphill cost, sec per 100 ft gain", 5.0, 45.0, 20.0, 1.0)
-    downhill_credit = st.slider("Downhill credit, sec per 100 ft loss", 0.0, 25.0, 8.0, 1.0)
-    max_downhill_credit = st.slider("Max downhill credit, sec/mi", 0.0, 30.0, 12.0, 1.0)
-    max_pace_swing = st.slider("Max pace swing from goal, sec/mi", 5.0, 75.0, 35.0, 1.0)
 
-    st.divider()
-    st.header("Fueling")
-    target_carbs = st.slider("Target carbs per hour", 30, 90, 60, 5)
-    gel_choice = st.selectbox("Gel / carb unit", list(GEL_OPTIONS.keys()), index=0)
+    with st.expander("Optional strategy overrides"):
+        strategy = st.selectbox(
+            "Overall pacing strategy",
+            PACING_STRATEGIES,
+            index=PACING_STRATEGIES.index(strategy),
+            help="Use the profile recommendation unless you have a clear reason to change it.",
+        )
+        hill_choice = st.selectbox(
+            "Hill response",
+            hill_model_names(),
+            index=hill_model_names().index(hill_choice),
+            help="A simple choice that controls how much pace changes on climbs and descents.",
+        )
+        target_carbs = st.slider(
+            "Target carbs per hour",
+            min_value=30,
+            max_value=90,
+            value=int(target_carbs),
+            step=5,
+            help="Most marathon plans land between 30 and 90 g/hr. Higher targets require practice.",
+        )
+        gel_choice = st.selectbox(
+            "Gel / carb unit",
+            list(GEL_OPTIONS.keys()),
+            index=list(GEL_OPTIONS.keys()).index(gel_choice) if gel_choice in GEL_OPTIONS else 0,
+        )
+        first_gel_min = st.slider("First gel at minute", 10, 45, int(first_gel_min), 5)
+        use_caffeine_late = st.checkbox("Flag late gels as caffeine-optional", value=bool(use_caffeine_late))
+
     if gel_choice == "Custom gel amount":
-        gel_carbs = st.number_input("Carbs per gel/unit", min_value=5.0, max_value=100.0, value=25.0, step=1.0)
+        with st.expander("Custom gel amount"):
+            gel_carbs = st.number_input("Carbs per gel/unit", min_value=5.0, max_value=100.0, value=25.0, step=1.0)
     else:
         gel_carbs = float(GEL_OPTIONS[gel_choice])
-    first_gel_min = st.slider("First gel at minute", 10, 45, 25, 5)
-    use_caffeine_late = st.checkbox("Flag late gels as caffeine-optional", value=True)
+
+    hill_settings = get_hill_model(hill_choice)
+    uphill_cost = hill_settings.uphill_cost_sec_per_100ft
+    downhill_credit = hill_settings.downhill_credit_sec_per_100ft
+    max_downhill_credit = hill_settings.max_downhill_credit_sec_per_mile
+    max_pace_swing = hill_settings.max_pace_swing_sec_per_mile
+
+    with st.expander("Advanced model tuning"):
+        st.caption("These are intentionally hidden for most users. Edit only if you want to tune the hill model.")
+        uphill_cost = st.slider("Uphill cost, sec per 100 ft gain", 5.0, 45.0, float(uphill_cost), 1.0)
+        downhill_credit = st.slider("Downhill credit, sec per 100 ft loss", 0.0, 25.0, float(downhill_credit), 1.0)
+        max_downhill_credit = st.slider("Max downhill credit, sec/mi", 0.0, 30.0, float(max_downhill_credit), 1.0)
+        max_pace_swing = st.slider("Max pace swing from goal, sec/mi", 5.0, 75.0, float(max_pace_swing), 1.0)
 
 try:
     raw_course, course_label, using_placeholder = _load_course_from_ui(course_source, race_distance)
@@ -320,14 +413,17 @@ except Exception as exc:
     st.error(f"Could not build plan: {exc}")
     st.stop()
 
-summary_cols = st.columns(5)
+summary_cols = st.columns(6)
 summary_cols[0].metric("Race", race_name.replace("Garry Bjorklund ", ""))
-summary_cols[1].metric("Target time", format_duration(target_time_sec, force_hours=True))
-summary_cols[2].metric("Average pace", format_pace(avg_pace_sec))
-summary_cols[3].metric("Course gain", f"{pacing_plan['gain_ft'].sum():.0f} ft")
-summary_cols[4].metric("Race gels", f"{len(fueling)}")
+summary_cols[1].metric("Runner type", runner_profile.short_label)
+summary_cols[2].metric("Target time", format_duration(target_time_sec, force_hours=True))
+summary_cols[3].metric("Average pace", format_pace(avg_pace_sec))
+summary_cols[4].metric("Course gain", f"{pacing_plan['gain_ft'].sum():.0f} ft")
+summary_cols[5].metric("Fuel target", f"{target_carbs}g/hr")
 
-st.caption(f"Course source: {course_label} • Target: {target_label}")
+st.caption(
+    f"Course source: {course_label} • Target: {target_label} • Strategy: {strategy} • Hill response: {hill_choice}"
+)
 if using_placeholder:
     st.warning("This is using a flat placeholder course. Upload the Grandma’s/Garry Bjorklund GPX or add data/grandmas_course_points.csv for hill-adjusted pacing.")
 elif course_max_before_extend < race_distance - 0.25:
@@ -336,9 +432,21 @@ elif course_max_before_extend < race_distance - 0.25:
         "Use a complete GPX/CSV for best results."
     )
 
-pacing_tab, fueling_tab, visualizer_tab, setup_tab = st.tabs(["Pacing plan", "Fueling plan", "Visualizer", "Setup / export"])
+pacing_tab, fueling_tab, research_tab, visualizer_tab, setup_tab = st.tabs([
+    "Pacing plan",
+    "Fueling plan",
+    "Research model",
+    "Visualizer",
+    "Setup / export",
+])
 
 with pacing_tab:
+    st.subheader("Recommended pacing strategy")
+    col_a, col_b, col_c = st.columns(3)
+    col_a.info(f"**Runner profile**\n\n{runner_profile.rationale}")
+    col_b.info(f"**Pacing model**\n\n{PACING_STRATEGY_DESCRIPTIONS.get(strategy, 'Steady effort strategy.')}" )
+    col_c.info(f"**Hill response**\n\n{hill_settings.description}")
+
     left, right = st.columns([1.05, 0.95])
     with left:
         st.plotly_chart(make_pace_chart(pacing_plan), use_container_width=True)
@@ -348,8 +456,10 @@ with pacing_tab:
     st.plotly_chart(make_gain_chart(pacing_plan), use_container_width=True)
 
     st.subheader("Mile-by-mile plan")
-    plan_display = display_plan_table(pacing_plan)
+    plan_display = display_plan_table(pacing_plan, include_adjustments=False)
     st.dataframe(plan_display, use_container_width=True, hide_index=True)
+    with st.expander("Show technical pacing adjustment columns"):
+        st.dataframe(display_plan_table(pacing_plan, include_adjustments=True), use_container_width=True, hide_index=True)
     st.download_button(
         "Download pacing plan CSV",
         data=dataframe_csv_bytes(plan_display),
@@ -365,6 +475,11 @@ with fueling_tab:
     c3.metric("Total race carbs", f"{fuel_summary['planned_race_carbs_g']:.0f}g")
     c4.metric("Carbs per gel", f"{gel_carbs:.0f}g")
 
+    if target_carbs >= 70:
+        st.warning("This is a high-carb strategy. It is best for runners who have practiced similar intake in long runs or workouts.")
+    elif target_carbs <= 40 and race_name == "Grandma's Marathon":
+        st.info("This is a conservative fueling target. It may be easier on the stomach, but faster runners often benefit from practicing a higher intake.")
+
     fuel_display = display_fueling_table(fueling)
     st.dataframe(fuel_display, use_container_width=True, hide_index=True)
     st.download_button(
@@ -378,6 +493,20 @@ with fueling_tab:
         "**Race-week note:** treat Powerade or other on-course carbohydrate as a bonus unless you know exactly how much you drink. "
         "Practice this schedule during long runs, and take gels with water when possible."
     )
+
+with research_tab:
+    st.markdown(research_markdown())
+    st.markdown("#### Active settings from this plan")
+    settings_df = pd.DataFrame([
+        {"Setting": "Runner type", "Value": runner_type},
+        {"Setting": "Pacing strategy", "Value": strategy},
+        {"Setting": "Hill response", "Value": hill_choice},
+        {"Setting": "Uphill model", "Value": f"+{uphill_cost:.0f} sec per 100 ft gain"},
+        {"Setting": "Downhill model", "Value": f"-{downhill_credit:.0f} sec per 100 ft loss, capped at {max_downhill_credit:.0f} sec/mi"},
+        {"Setting": "Fueling target", "Value": f"{target_carbs} g carbohydrate/hour"},
+        {"Setting": "Gel unit", "Value": f"{gel_choice} ({gel_carbs:.0f} g carbs)"},
+    ])
+    st.dataframe(settings_df, use_container_width=True, hide_index=True)
 
 with visualizer_tab:
     st.subheader("Course visualizer")
@@ -423,7 +552,7 @@ with setup_tab:
 
     with st.expander("Pacing model details"):
         st.markdown(
-            "The hill adjustment is transparent and editable: uphill gain adds seconds, downhill loss subtracts a capped amount, "
-            "then the app recenters the split adjustments so the final predicted time equals the target. This is a planning tool, "
-            "not a physiological guarantee. Tune the sliders based on how you handle hills."
+            "The hill adjustment is transparent but hidden from the main user flow: uphill gain adds seconds, downhill loss subtracts a capped amount, "
+            "then the app recenters the split adjustments so the final predicted time equals the target. The runner-type presets choose these settings automatically. "
+            "This is a planning tool, not a physiological guarantee."
         )

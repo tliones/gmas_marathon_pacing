@@ -98,7 +98,9 @@ def build_pacing_plan(
     The model is deliberately simple and transparent: it converts climbing into a
     per-mile time cost, gives a capped credit for descending, adds an optional race
     strategy shape, and then recenters all adjustments so the final time equals the
-    user's target.
+    user's target. It is a conservative gain/loss planning model inspired by
+    grade-running energy-cost research (for example, Minetti et al., Journal of
+    Applied Physiology, 2002) rather than a black-box race predictor.
     """
     if segments.empty:
         raise ValueError("No course segments were supplied.")
@@ -178,7 +180,7 @@ def _effort_cue(row: pd.Series) -> str:
     return "Steady rhythm."
 
 
-def display_plan_table(plan: pd.DataFrame) -> pd.DataFrame:
+def display_plan_table(plan: pd.DataFrame, include_adjustments: bool = False) -> pd.DataFrame:
     cols = [
         "split_label",
         "mile_start",
@@ -189,10 +191,12 @@ def display_plan_table(plan: pd.DataFrame) -> pd.DataFrame:
         "cumulative_time",
         "gain_ft",
         "loss_ft",
-        "avg_grade_percent",
-        "combined_adjust_sec_per_mile",
         "effort_cue",
     ]
+    if include_adjustments:
+        cols.insert(-1, "avg_grade_percent")
+        cols.insert(-1, "combined_adjust_sec_per_mile")
+
     out = plan[cols].copy()
     out = out.rename(columns={
         "split_label": "Split",
@@ -218,5 +222,6 @@ def display_plan_table(plan: pd.DataFrame) -> pd.DataFrame:
         "Adj sec/mi": 1,
     }
     for col, decimals in numeric_round.items():
-        out[col] = out[col].round(decimals)
+        if col in out.columns:
+            out[col] = out[col].round(decimals)
     return out
